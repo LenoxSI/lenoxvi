@@ -2994,6 +2994,36 @@ def main():
                       [m for _, m in _od_ends] == ["bot-stopped-speaking"]
                       and _od_ends[0][0] >= _SECS, f"ends={_od_ends}")
 
+                # Start and teardown go to the node once, whichever backend sounds the reply.
+                from pipecat.frames.frames import CancelFrame as _CancelLO
+
+                async def _start_cancel_probe(zone):
+                    led, wake = _FakeLed(), _AwakeGate()
+                    wo = WiiMOutput(echo_gate=EchoGate(), wake_gate=wake, zone_selector=lambda: zone,
+                                    led=led, config_path=str(cfg_test))
+                    wo._enabled = True
+                    wo._zones = {"wz": {"ip": "127.0.0.2"}}
+                    so = SonosOutput(echo_gate=EchoGate(), wake_gate=wake, zone_selector=lambda: zone,
+                                     led=led, config_path=str(cfg_test),
+                                     reply_elsewhere=lambda: wo.owns_reply())
+                    so._enabled = True
+                    so._duck_while_awake = False
+                    so._zones = {"sz": {"ip": "127.0.0.1", "player_uid": "RINCON_TEST"}}
+                    sent = []
+                    for _f in (_TTSStartedFrame(), _CancelLO()):
+                        await so.process_frame(_f, _FrameDirection.DOWNSTREAM)
+                        await wo.process_frame(_f, _FrameDirection.DOWNSTREAM)
+                        sent.append([m for _, m in led.sent])
+                        led.sent.clear()
+                    return sent
+
+                for _lz in ("wz", "sz"):
+                    _lo_start, _lo_cancel = await _start_cancel_probe(_lz)
+                    check(f"led owner: a reply in zone '{_lz}' lights the node ONCE at speech start",
+                          _lo_start == ["bot-started-speaking"], f"sent={_lo_start}")
+                    check(f"led owner: a session teardown in zone '{_lz}' darkens the node ONCE",
+                          _lo_cancel == ["oww-sleeping"], f"sent={_lo_cancel}")
+
             _asyncio.run(_run())
 
             # ── WiiM volume: overlapping clips share one music snapshot ──

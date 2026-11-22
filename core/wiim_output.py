@@ -504,9 +504,9 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
         await super().process_frame(frame, direction)
         if isinstance(frame, TTSStartedFrame):
             self._pcm.clear()
-            if self._led:
-                self._cancel_end_of_speech()
-                self._led.send("bot-started-speaking")
+            # SonosOutput sends the start and teardown LED messages for every
+            # reply; here only this backend's own end timer is cleared.
+            self._cancel_end_of_speech()
         elif isinstance(frame, TTSAudioRawFrame):
             self._pcm.extend(frame.audio)
             self._sample_rate = frame.sample_rate or self._sample_rate
@@ -537,7 +537,5 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
                 self._pcm.clear()
         elif isinstance(frame, CancelFrame):
             self._cancel_end_of_speech()
-            if self._led:
-                self._led.send("oww-sleeping")
             self._pcm.clear()
         await self.push_frame(frame, direction)

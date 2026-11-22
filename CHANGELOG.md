@@ -22,6 +22,8 @@ The two version streams are independent.
   fetches the image, and pyserial is no longer pinned (esptool still installs it). (#76)
 
 ### Fixed
+- A reply lights the node's speaking LED with one message, and a session teardown darkens it with one: both
+  speaker outputs sent each of them, so the node got every start and teardown twice. (#75)
 - Dashboard config saves made close together can no longer overwrite each other: every route that writes
   config.yaml now runs its read-modify-write as one locked step off the bot's event loop, where only five
   of the thirteen held the store's lock and nine wrote from inside an async handler. No response, error

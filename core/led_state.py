@@ -28,7 +28,11 @@ Who sends what (state ownership):
     it: TTS generated and Sonos played while the intelligence ground on
     for another ~30 s). End-of-speech maps to the GATE's actual
     state: purple when the turn continues, dark when the gate already
-    timed out mid-intelligence-call.
+    timed out mid-intelligence-call. It also sends the teardown
+    oww-sleeping, and is the only sender of the start and teardown
+    messages: both speaker outputs see every frame.
+  - wiim_output.WiiMOutput: the end-of-speech message for a reply that
+    sounds on a WiiM zone, timed to its clip. Nothing else.
 """
 
 from loguru import logger
