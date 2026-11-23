@@ -690,20 +690,12 @@ async def test_zone(name: str):
     if name not in zones:
         raise HTTPException(status_code=404, detail=f"unknown zone '{name}'")
     backend = _backend_of(name)
-    import lameenc
+    from zone_output import encode_mp3
 
     server = await _clip_server()
     pcm = _test_tone_pcm()
-    # lameenc encode blocks — off the event loop.
-    def _encode():
-        enc = lameenc.Encoder()
-        enc.set_bit_rate(96)
-        enc.set_in_sample_rate(24000)
-        enc.set_channels(1)
-        enc.set_quality(2)
-        return bytes(enc.encode(pcm)) + bytes(enc.flush())
-
-    mp3 = await asyncio.to_thread(_encode)
+    # The encode blocks — off the event loop.
+    mp3 = await asyncio.to_thread(encode_mp3, pcm, 24000, 1)
 
     # Zone keys are free text (native Sonos names — "Media Room") but a
     # filename is not: the Port's audioClip fetcher fails on raw spaces

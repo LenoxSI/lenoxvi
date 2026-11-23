@@ -54,6 +54,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from node_speaker import BUILTIN
 from paths import clips_dir
 from zone_config import LiveZoneConfig
+from zone_output import encode_mp3
 
 # Shared SSL context: the WiiM serves a self-signed cert on 443.
 _SSL_CTX = ssl._create_unverified_context()
@@ -256,20 +257,11 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
         lead_in = b"\x00" * int(2 * ch * sr * 0.25)
         tail = b"\x00" * int(2 * ch * sr * 0.35)
 
-        def _encode(pcm_bytes):
-            import lameenc
-            enc = lameenc.Encoder()
-            enc.set_bit_rate(96)
-            enc.set_in_sample_rate(sr)
-            enc.set_channels(ch)
-            enc.set_quality(2)
-            return bytes(enc.encode(pcm_bytes)) + bytes(enc.flush())
-
         try:
             # Lead-in + tail ride INSIDE the clip: the Pro's fade envelope
             # never touches her words, and the tail keeps the end of short
             # replies audible instead of riding the fade-out down.
-            mp3 = await asyncio.to_thread(_encode, lead_in + pcm + tail)
+            mp3 = await asyncio.to_thread(encode_mp3, lead_in + pcm + tail, sr, ch)
         except Exception as e:
             logger.error(f"wiim_output: encode failed: {e}")
             return

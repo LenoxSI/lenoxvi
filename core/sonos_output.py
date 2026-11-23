@@ -48,6 +48,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from node_speaker import BUILTIN
 from paths import clips_dir
 from zone_config import LiveZoneConfig
+from zone_output import encode_mp3
 
 
 class ClipServer:
@@ -502,20 +503,10 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
         what we want, not the sound."""
         if self._duck_url:
             return self._duck_url
-        import lameenc
-
         pcm = b"\x00\x00" * (24000 * 30)  # 30s of silence, 16-bit mono
         # Same blocking-encode rule — one-shot, but the first holder
         # start happens on the pipeline's event loop.
-        def _encode():
-            encoder = lameenc.Encoder()
-            encoder.set_bit_rate(96)
-            encoder.set_in_sample_rate(24000)
-            encoder.set_channels(1)
-            encoder.set_quality(2)
-            return bytes(encoder.encode(pcm)) + bytes(encoder.flush())
-
-        mp3 = await asyncio.to_thread(_encode)
+        mp3 = await asyncio.to_thread(encode_mp3, pcm, 24000, 1)
         p = clips_dir() / "duck-silence.mp3"
         await asyncio.to_thread(_write_clip, p, mp3)
         server = self._clip_server or await shared_clip_server()
@@ -783,23 +774,12 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
             volume = self._volume_for(zone_name)
             # MP3, not WAV — the proven-working format for Sonos audioClip
             # (WAV is not in Sonos's documented supported set).
-            step = "encoder import"
-            import lameenc
-
-            # lameenc encode is CPU-bound and blocks — it
+            # The encode is CPU-bound and blocks — it
             # runs in a thread. This coroutine IS the voice pipeline's event
             # loop context: a blocking encode stalls audio ingest, OWW
             # scoring and the LEDs for the encode duration every reply.
-            def _encode(pcm_bytes):
-                encoder = lameenc.Encoder()
-                encoder.set_bit_rate(96)
-                encoder.set_in_sample_rate(self._sample_rate)
-                encoder.set_channels(self._channels)
-                encoder.set_quality(2)  # highest quality = slowest encode is fine here
-                return bytes(encoder.encode(pcm_bytes)) + bytes(encoder.flush())
-
             step = "encode"
-            mp3 = await asyncio.to_thread(_encode, pcm)
+            mp3 = await asyncio.to_thread(encode_mp3, pcm, self._sample_rate, self._channels)
             if self._barged(barge):
                 logger.info("sonos_output: barge-in during the encode, clip dropped")
                 return
