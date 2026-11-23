@@ -947,18 +947,6 @@ class SonosOutput(ZoneOutput, FrameProcessor):
         except Exception:  # noqa: BLE001 — a routing hint must never break the reply
             return False
 
-    def _reply_zone_name(self):
-        """The reply's zone from the room mapping, or None. None means the
-        room has no speaker: the reply is not played and nothing is ducked
-        (default_zone is not a fallback)."""
-        if not self._zone_selector:
-            return None
-        try:
-            return self._zone_selector() or None
-        except Exception as e:  # noqa: BLE001 — a routing hint must never break the reply
-            logger.debug(f"sonos_output: zone_selector failed: {e}")
-            return None
-
     def _room_label(self) -> str:
         try:
             room = self._room_selector() if self._room_selector else None

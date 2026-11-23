@@ -190,18 +190,6 @@ class WiiMOutput(ZoneOutput, FrameProcessor):
 
     # ── reply playback ──────────────────────────────────────────────────
 
-    def _reply_zone_name(self):
-        """The reply's zone from the room mapping, or None. None means the
-        room has no speaker: the reply is not played (default_zone is not
-        a fallback)."""
-        if not self._zone_selector:
-            return None
-        try:
-            return self._zone_selector() or None
-        except Exception as e:  # noqa: BLE001 — a routing hint must never break the reply
-            logger.debug(f"wiim_output: zone_selector failed: {e}")
-            return None
-
     def owns_reply(self) -> bool:
         """This reply sounds on one of our (enabled) WiiM zones."""
         if not self._enabled:
