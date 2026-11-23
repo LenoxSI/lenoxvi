@@ -8,6 +8,8 @@ own module.
 
 from __future__ import annotations
 
+import asyncio
+
 from loguru import logger
 
 from zone_config import LiveZoneConfig
@@ -29,7 +31,8 @@ def encode_mp3(pcm: bytes, sample_rate: int, channels: int) -> bytes:
 class ZoneOutput(LiveZoneConfig):
     """Reply plumbing SonosOutput and WiiMOutput both use. The subclass
     constructor sets the fields read here (`_sample_rate`, `_channels`,
-    `_wake_gate`, `_barge_epoch`, `_zone_selector`)."""
+    `_wake_gate`, `_barge_epoch`, `_zone_selector`, `_led`,
+    `_end_of_speech_timer`)."""
 
     def _reply_zone_name(self):
         """The reply's zone from the room mapping, or None. None means the
@@ -54,3 +57,33 @@ class ZoneOutput(LiveZoneConfig):
 
     def _barged(self, barge: int | None) -> bool:
         return barge is not None and barge != self._barge_epoch
+
+    # ── end-of-speech LED ────────────────────────────────────────────
+
+    def _schedule_end_of_speech(self, delay: float) -> None:
+        """End-of-speaking LED fires `delay` seconds from now (clip
+        duration + load margin). Loop-native timer: no pipeline frames, no
+        processors — can't be stalled by a blocked intelligence."""
+        self._cancel_end_of_speech()
+        try:
+            self._end_of_speech_timer = asyncio.get_running_loop().call_later(
+                delay, self._fire_end_of_speech
+            )
+        except RuntimeError:  # no running loop (sync/test context)
+            pass
+
+    def _cancel_end_of_speech(self) -> None:
+        if self._end_of_speech_timer is not None:
+            self._end_of_speech_timer.cancel()
+            self._end_of_speech_timer = None
+
+    def _fire_end_of_speech(self) -> None:
+        self._end_of_speech_timer = None
+        if not self._led:
+            return
+        # Honest end state = the gate's LIVE state at the moment speech
+        # stops sounding: purple while the turn lives on, dark when the
+        # gate already timed out mid-intelligence-call.
+        self._led.send("bot-stopped-speaking"
+                       if self._gate_state() not in (None, "idle")
+                       else "oww-sleeping")

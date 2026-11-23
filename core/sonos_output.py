@@ -1053,33 +1053,3 @@ class SonosOutput(ZoneOutput, FrameProcessor):
             self._pcm.clear()
 
         await self.push_frame(frame, direction)
-
-    def _schedule_end_of_speech(self, delay: float) -> None:
-        """End-of-speaking LED fires `delay` seconds from now (clip
-        duration + load margin). Loop-native timer: no pipeline frames, no
-        processors — can't be stalled by a blocked intelligence."""
-        self._cancel_end_of_speech()
-        try:
-            self._end_of_speech_timer = asyncio.get_running_loop().call_later(
-                delay, self._fire_end_of_speech
-            )
-        except RuntimeError:  # no running loop (sync/test context)
-            pass
-
-    def _cancel_end_of_speech(self) -> None:
-        if self._end_of_speech_timer is not None:
-            self._end_of_speech_timer.cancel()
-            self._end_of_speech_timer = None
-
-    def _fire_end_of_speech(self) -> None:
-        self._end_of_speech_timer = None
-        if not self._led:
-            return
-        # Honest end state = the gate's LIVE state at the moment speech
-        # stops sounding: purple while the turn lives on, dark when the
-        # gate already timed out mid-intelligence-call.
-        gate_state = getattr(self._wake_gate, "state", None)
-        state_val = getattr(gate_state, "value", gate_state)
-        self._led.send("bot-stopped-speaking"
-                       if state_val not in (None, "idle")
-                       else "oww-sleeping")

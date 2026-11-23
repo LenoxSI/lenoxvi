@@ -424,30 +424,6 @@ class WiiMOutput(ZoneOutput, FrameProcessor):
             # the voice volume as the music level.
             _VOL_SAVED.pop(ip, None)
 
-    # ── LED / end-of-speech ──────────────────────────────────────────────
-
-    def _schedule_end_of_speech(self, delay: float) -> None:
-        self._cancel_end_of_speech()
-        try:
-            self._end_of_speech_timer = asyncio.get_running_loop().call_later(
-                delay, self._fire_end_of_speech
-            )
-        except RuntimeError:
-            pass
-
-    def _cancel_end_of_speech(self) -> None:
-        if self._end_of_speech_timer is not None:
-            self._end_of_speech_timer.cancel()
-            self._end_of_speech_timer = None
-
-    def _fire_end_of_speech(self) -> None:
-        if self._led:
-            state = getattr(self._wake_gate, "state", None)
-            state_val = getattr(state, "value", state)
-            # The firmware's end message (rtvi.cpp); "purple" was ignored.
-            self._led.send("oww-sleeping" if state_val in (None, "idle")
-                           else "bot-stopped-speaking")
-
     # ── frame contract (same as SonosOutput) ─────────────────────────────
 
     # ── Wake-word barge-in ─────────────────────────────────────────────
