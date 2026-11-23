@@ -47,8 +47,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from node_speaker import BUILTIN
 from paths import clips_dir
-from zone_config import LiveZoneConfig
-from zone_output import encode_mp3
+from zone_output import ZoneOutput, encode_mp3
 
 
 class ClipServer:
@@ -250,7 +249,7 @@ def _zone_reply_until(key: str, now: float) -> float | None:
     return until if until > now else None
 
 
-class SonosOutput(LiveZoneConfig, FrameProcessor):
+class SonosOutput(ZoneOutput, FrameProcessor):
     _section_name = "sonos"
 
     """Captures TTS audio and plays it on the zone's Sonos as an audioClip."""
@@ -557,8 +556,7 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
             url = await _duck_clip_url() if self._enabled else None
             while True:
                 await asyncio.sleep(0.5)
-                gate_state = getattr(self._wake_gate, "state", None)
-                state_val = getattr(gate_state, "value", gate_state)
+                state_val = self._gate_state()
                 # `enabled` is read live: a backend switched off mid-session
                 # releases its duck like a closed gate.
                 awake = state_val not in (None, "idle") and self._enabled
@@ -718,9 +716,6 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
             return self._zone_volumes[zone]
         return self._volume
 
-    def _barged(self, barge: int | None) -> bool:
-        return barge is not None and barge != self._barge_epoch
-
     async def _speak_to_sonos(self, pcm: bytes, epoch: int | None = None,
                               barge: int | None = None) -> None:
         # Unpadded speech duration: every speech-window timer —
@@ -728,7 +723,7 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
         # number; the 8s duck-tail padding below extends the CLIP (and
         # the duck window, which measures it again at load), not the
         # speech window.
-        duration = len(pcm) / (2 * self._sample_rate * max(self._channels, 1))
+        duration = self._seconds(pcm)
         if epoch is None:
             epoch = self._speech_epoch  # direct call (tests): act as current
         if self._reply_is_builtin():
@@ -763,9 +758,7 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
         # ducking off (or the gate already idle), the tail would duck the
         # music ~8s past every reply for nothing. The echo gate uses the
         # unpadded `duration`, so the mic reopens at her last syllable, not +8s.
-        gate_state = getattr(self._wake_gate, "state", None)
-        state_val = getattr(gate_state, "value", gate_state)
-        if self._duck_while_awake and state_val not in (None, "idle"):
+        if self._duck_while_awake and self._gate_state() not in (None, "idle"):
             pcm = pcm + b"\x00" * int(2 * self._sample_rate * 8)
         # Fire-and-forget task: a failed step (disk full, a clip server that
         # can't bind) is logged by name and the reply is dropped.
@@ -1032,15 +1025,12 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
                     # cyan flashed 0.6s, then purple through
                     # 18s of actual speech). Schedule the end-of-speaking LED
                     # for when the audio stops SOUNDING, not when frames stop.
-                    duration = len(pcm) / (2 * self._sample_rate * max(self._channels, 1))
-                    self._schedule_end_of_speech(duration + 0.5)  # Sonos load ~0.2 + tail
+                    self._schedule_end_of_speech(self._seconds(pcm) + 0.5)  # Sonos load ~0.2 + tail
                 # The wake gate's LOCKED safety cap tracks the REAL
                 # speech window (not its 30s fallback).
                 if self._wake_gate is not None:
                     try:
-                        self._wake_gate.note_speech(
-                            len(pcm) / (2 * self._sample_rate * max(self._channels, 1))
-                        )
+                        self._wake_gate.note_speech(self._seconds(pcm))
                     except Exception:
                         pass  # gate hint must never break the reply
                 # Duck ownership: starts when the clip
@@ -1054,7 +1044,7 @@ class SonosOutput(LiveZoneConfig, FrameProcessor):
                 # Sonos disabled, but the node's own speaker sounds this
                 # reply (a speaker-only install): time the LEDs and the
                 # wake gate to the speech, exactly as for a Sonos clip.
-                duration = len(self._pcm) / (2 * self._sample_rate * max(self._channels, 1))
+                duration = self._seconds(self._pcm)
                 self._pcm.clear()
                 if self._led:
                     self._schedule_end_of_speech(duration + 0.5)

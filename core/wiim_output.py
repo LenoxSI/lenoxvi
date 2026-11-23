@@ -53,8 +53,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from node_speaker import BUILTIN
 from paths import clips_dir
-from zone_config import LiveZoneConfig
-from zone_output import encode_mp3
+from zone_output import ZoneOutput, encode_mp3
 
 # Shared SSL context: the WiiM serves a self-signed cert on 443.
 _SSL_CTX = ssl._create_unverified_context()
@@ -119,7 +118,7 @@ def _vol_lock(ip: str) -> asyncio.Lock:
     return held[1]
 
 
-class WiiMOutput(LiveZoneConfig, FrameProcessor):
+class WiiMOutput(ZoneOutput, FrameProcessor):
     _section_name = "wiim"
 
     """Captures TTS audio and plays it on the zone's WiiM via play + vol snap/restore."""
@@ -191,9 +190,6 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
 
     # ── reply playback ──────────────────────────────────────────────────
 
-    def _barged(self, barge: int | None) -> bool:
-        return barge is not None and barge != self._barge_epoch
-
     def _reply_zone_name(self):
         """The reply's zone from the room mapping, or None. None means the
         room has no speaker: the reply is not played (default_zone is not
@@ -236,7 +232,7 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
             logger.warning(f"wiim_output: zone '{zone_name}' not in wiim zones {list(self._zones)}, skipping")
             return
         ip = zone["ip"]
-        duration = len(pcm) / (2 * self._sample_rate * max(self._channels, 1))
+        duration = self._seconds(pcm)
         vol = self._volume_for(zone_name)
 
         if self._barged(barge):  # barge-in while the clip was being built
@@ -517,11 +513,10 @@ class WiiMOutput(LiveZoneConfig, FrameProcessor):
                 self._speech_epoch += 1
                 gen = self._speech_epoch
                 if self._led:
-                    duration = len(pcm) / (2 * self._sample_rate * max(self._channels, 1))
-                    self._schedule_end_of_speech(duration + 0.6)
+                    self._schedule_end_of_speech(self._seconds(pcm) + 0.6)
                 if self._wake_gate is not None:
                     try:
-                        self._wake_gate.note_speech(len(pcm) / (2 * self._sample_rate * max(self._channels, 1)))
+                        self._wake_gate.note_speech(self._seconds(pcm))
                     except Exception:
                         pass
                 self.create_task(self._speak_to_wiim(pcm, epoch=gen, barge=self._barge_epoch))
