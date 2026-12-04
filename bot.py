@@ -16,7 +16,6 @@ Secrets live in .env (see .env.example): the intelligence key, plus the key of
 any cloud speech provider you pick. Embedded speech needs none.
 """
 
-import asyncio  # noqa: F401 — unused; hot-path file, left for the owner
 import os
 import sys
 import threading
@@ -69,11 +68,9 @@ except ImportError:  # older pipecat without the Text-to-Dialogue service
 try:
     from pipecat.services.deepgram.tts import DeepgramTTSService
     from pipecat.services.deepgram.flux.tts import DeepgramFluxTTSService
-    _DEEPGRAM_OK = True
 except ImportError:  # older pipecat without the Deepgram services
     DeepgramTTSService = None
     DeepgramFluxTTSService = None
-    _DEEPGRAM_OK = False
 from pipecat.transports.base_transport import TransportParams  # noqa: E402
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport  # noqa: E402
 
@@ -734,7 +731,6 @@ def _reclaim_session() -> None:
     (node reboot/reconnect) — the other live node's audio just buffers.
     """
     import gc
-    import time
 
     t0 = time.perf_counter()
     freed = gc.collect()
