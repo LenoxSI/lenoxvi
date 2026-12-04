@@ -57,7 +57,7 @@ _STUB_SRC = {
     "lspci": '[ -n "${STUB_LSPCI:-}" ] && echo "$STUB_LSPCI"; exit 0',
     "ss": 'printf "%b" "${STUB_SS:-}"',
     "systemctl": 'case "$1 $2" in "is-active --quiet") [ "${STUB_ACTIVE:-no}" = yes ];; "is-active lenoxvi") [ "${STUB_ACTIVE:-no}" = yes ] && echo active || echo inactive;; *) exit 0;; esac',
-    "visudo": '[ "${STUB_VISUDO:-ok}" = fail ] && exit 1; exit 0',
+    "visudo": 'if [ "${STUB_VISUDO:-ok}" = fail ]; then echo "${@: -1}:1:18: syntax error" >&2; exit 1; fi; echo "${@: -1}: parsed OK"',
     "id": 'if [ "$1" = -u ] && [ "${2:-}" = lenoxvi ]; then [ "${STUB_USER:-no}" = yes ] && echo 999 || exit 1; else /usr/bin/id "$@"; fi',
     "getent": 'case "$2" in video|render) echo "$2:x:44:";; *) exit 2;; esac',
     "ip": 'if [ "$2" = route ]; then [ -n "${STUB_SRC:-}" ] && echo "1.1.1.1 via 192.0.2.1 dev eth0 src $STUB_SRC uid 0"; else [ -n "${STUB_SRC:-}" ] && echo "2: eth0    inet $STUB_SRC/24 brd 192.0.2.255 scope global eth0"; fi; exit 0',
@@ -472,6 +472,8 @@ check("installer service: the helper lands 0755 with the exact scheduling body; 
       and _dropin.is_file() and oct(_dropin.stat().st_mode & 0o777) == "0o440"
       and _gm == f"lenoxvi ALL=(root) NOPASSWD: {HELPER_REAL}\n",
       f"helper_mode={_hm} grant={_gm!r}")
+check("installer service: the grant's visudo check prints nothing on success (no stray 'parsed OK' line)",
+      r.returncode == 0 and "parsed OK" not in r.stdout + r.stderr, out(r))
 r = sh(f"{UT}; install_restart_grant 192.0.2.10", rgf)
 check("installer service: an unchanged helper and grant write nothing on a re-run",
       r.returncode == 0 and "+ write" not in r.stdout and "+ install -d" not in r.stdout
@@ -482,6 +484,8 @@ r = sh(f"{UT}; LVI_DRY_RUN=0; install_restart_grant 192.0.2.10", rgv, STUB_VISUD
 check("installer service: a grant visudo refuses aborts the install and leaves no drop-in behind",
       r.returncode != 0 and "visudo" in r.stderr
       and not (rgv / "etc/sudoers.d/lenoxvi-dashboard-restart").exists(), out(r))
+check("installer service: a refused grant shows visudo's own reason",
+      "syntax error" in r.stderr, out(r))
 u_tpl = TMP / "unit-user.service.in"
 u_tpl.write_text("[Unit]\n[Service]\nUser=botfriend\nExecStart=/bin/true @HOST_IP@\n")
 rgu = make_prefix()

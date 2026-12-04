@@ -69,7 +69,8 @@ install_restart_grant() {
   else
     tmp=$(mktemp)
     printf '%s\n' "$new_grant" >"$tmp"
-    if ! visudo -cf "$tmp"; then
+    # visudo reports success on stdout; a refusal's reason is on stderr.
+    if ! visudo -cf "$tmp" >/dev/null; then
       rm -f "$tmp"
       die "the dashboard restart grant failed visudo's check — nothing installed"
     fi

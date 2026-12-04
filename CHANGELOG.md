@@ -26,6 +26,8 @@ The two version streams are independent.
   fetches the image, and pyserial is no longer pinned (esptool still installs it). (#76)
 
 ### Fixed
+- The installer no longer prints a stray `/tmp/…: parsed OK` line while it starts the service: the sudoers check
+  for the dashboard's restart grant now speaks only when it refuses. (#94)
 - A reply lights the node's speaking LED with one message, and a session teardown darkens it with one: both
   speaker outputs sent each of them, so the node got every start and teardown twice. (#75)
 - Dashboard config saves made close together can no longer overwrite each other: every route that writes
