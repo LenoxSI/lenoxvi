@@ -94,6 +94,10 @@ _BOT_SRC = ast.unparse(_BOT_TREE)
 _RUN_BOT = next((n for n in ast.walk(_BOT_TREE) if isinstance(n, ast.AsyncFunctionDef) and n.name == "run_bot"), None)
 _RB_SRC = ast.unparse(_RUN_BOT) if _RUN_BOT else ""
 _MAIN = next((n for n in _BOT_TREE.body if isinstance(n, ast.If) and "__main__" in ast.unparse(n.test)), None)
+# The tracked TTS classes and the cooldown helper live in core/tts_tracked.py;
+# checks on their config reads walk both files.
+_TRACKED_TREE = ast.parse((Path(CORE).resolve() / "tts_tracked.py").read_text())
+_SPEECH_TREES = (_BOT_TREE, _TRACKED_TREE)
 
 
 def _calls(node, name):
@@ -173,8 +177,8 @@ _tts_branches = sorted({c.comparators[0].value for c in ast.walk(_RUN_BOT) if is
                         and isinstance(c.comparators[0], ast.Constant)}) if _RUN_BOT else []
 check("speech tiers: run_bot dispatches exactly the TTS catalog's providers — one branch each, nothing else",
       _tts_branches == sorted(tts_catalog.PROVIDER_NAMES), str(_tts_branches))
-_tts_read = {r[1] for r in _config_reads(_BOT_TREE) if r[0] == "tts"}
-check("speech tiers: bot.py reads only the tts keys that stay (no deleted key is read)",
+_tts_read = {r[1] for t in _SPEECH_TREES for r in _config_reads(t) if r[0] == "tts"}
+check("speech tiers: bot.py and tts_tracked.py read only the tts keys that stay (no deleted key is read)",
       _tts_read <= _TTS_KEYS, str(sorted(_tts_read - _TTS_KEYS)))
 check("speech tiers: a provider with no branch fails loud instead of falling into ElevenLabs",
       "elif tts_provider == 'elevenlabs':" in _RB_SRC and "has no TTS dispatch in bot.py" in _RB_SRC, "")
@@ -459,16 +463,25 @@ tts_kokoro.kokoro_available = _real_kokoro_available
 # ── bot.py: revive_cooldown_secs — one parse for all four readers ────
 # A YAML 0 is falsy: `float(cfg_env(...) or 30)` turned the documented
 # "0 = every utterance" into 30. Code pins first (ast.unparse), then the
-# helper run alone from bot.py's source, then one real session.
+# helper run alone from tts_tracked.py's source, then one real session.
 _COOL_HELPER = "_revive_cooldown_secs"
-_cool_reads = [c for c in ast.walk(_BOT_TREE) if isinstance(c, ast.Call)
-               and getattr(c.func, "id", "") in ("cfg_env", "_cfg_env") and len(c.args) >= 3
-               and all(isinstance(a, ast.Constant) for a in c.args[:3]) and c.args[1].value == "revive_cooldown_secs"]
-_cool_or = [ast.unparse(b) for b in ast.walk(_BOT_TREE) if isinstance(b, ast.BoolOp) and isinstance(b.op, ast.Or)
+
+
+def _is_cool_read(c):
+    return (isinstance(c, ast.Call) and getattr(c.func, "id", "") in ("cfg_env", "_cfg_env") and len(c.args) >= 3
+            and all(isinstance(a, ast.Constant) for a in c.args[:3]) and c.args[1].value == "revive_cooldown_secs")
+
+
+_cool_reads = [c for t in _SPEECH_TREES for c in ast.walk(t) if _is_cool_read(c)]
+_cool_or = [ast.unparse(b) for t in _SPEECH_TREES for b in ast.walk(t)
+            if isinstance(b, ast.BoolOp) and isinstance(b.op, ast.Or)
             and any(v is r for v in b.values for r in _cool_reads)]
-check("speech tiers: no revive_cooldown_secs read in bot.py is followed by `or 30` (a YAML 0 is falsy)",
+check("speech tiers: no revive_cooldown_secs read in bot.py or tts_tracked.py is followed by `or 30` (a YAML 0 is falsy)",
       len(_cool_reads) == 4 and not _cool_or, f"reads={len(_cool_reads)} or={_cool_or}")
-_cool_parent = {id(a): n for n in ast.walk(_BOT_TREE) if isinstance(n, ast.Call) for a in n.args}
+check("speech tiers: the tracked service's own cooldown read is the one in tts_tracked.py (bot.py keeps three)",
+      [sum(1 for c in ast.walk(t) if _is_cool_read(c)) for t in _SPEECH_TREES] == [3, 1],
+      str([sum(1 for c in ast.walk(t) if _is_cool_read(c)) for t in _SPEECH_TREES]))
+_cool_parent = {id(a): n for t in _SPEECH_TREES for n in ast.walk(t) if isinstance(n, ast.Call) for a in n.args}
 _cool_wrapped = [_cool_parent.get(id(r)) for r in _cool_reads]
 check(f"speech tiers: all four revive_cooldown_secs reads go through {_COOL_HELPER}(read, '<section>.revive_cooldown_secs')",
       len(_cool_reads) == 4
@@ -482,12 +495,12 @@ check("speech tiers: revive_cooldown_secs is read twice per section under the sa
       == [("stt", "LVI_STT_REVIVE_COOLDOWN")] * 2 + [("tts", "LVI_TTS_REVIVE_COOLDOWN")] * 2,
       str([ast.unparse(r) for r in _cool_reads]))
 
-_cool_def = next((n for n in _BOT_TREE.body if isinstance(n, ast.FunctionDef) and n.name == _COOL_HELPER), None)
+_cool_def = next((n for n in _TRACKED_TREE.body if isinstance(n, ast.FunctionDef) and n.name == _COOL_HELPER), None)
 _cool_fn, _cool_err, _cool_logged = None, None, []
 if _cool_def is not None:
     _cool_ns = {"logger": types.SimpleNamespace(warning=_cool_logged.append)}
     try:
-        exec(compile(ast.Module(body=[_cool_def], type_ignores=[]), "bot.py", "exec"), _cool_ns)
+        exec(compile(ast.Module(body=[_cool_def], type_ignores=[]), "tts_tracked.py", "exec"), _cool_ns)
         _cool_fn = _cool_ns[_COOL_HELPER]
     except Exception as e:  # noqa: BLE001 — reported by the check below
         _cool_err = f"{type(e).__name__}: {e}"
@@ -503,8 +516,12 @@ def _cool_run(raw):
     return out, list(_cool_logged)
 
 
-check(f"speech tiers: {_COOL_HELPER} is a top-level bot.py function that runs alone (logger is its only global)",
-      _cool_fn is not None, _cool_err or f"no top-level {_COOL_HELPER} in bot.py")
+check(f"speech tiers: {_COOL_HELPER} is a top-level tts_tracked.py function that runs alone (logger is its only global)",
+      _cool_fn is not None, _cool_err or f"no top-level {_COOL_HELPER} in tts_tracked.py")
+check(f"speech tiers: bot.py imports {_COOL_HELPER} from tts_tracked and defines no copy of its own",
+      any(isinstance(n, ast.ImportFrom) and n.module == "tts_tracked" and _COOL_HELPER in [a.name for a in n.names]
+          for n in _BOT_TREE.body)
+      and not any(isinstance(n, ast.FunctionDef) and n.name == _COOL_HELPER for n in ast.walk(_BOT_TREE)), "")
 if _cool_fn is not None:
     for _raw, _want in ((0, 0.0), ("0", 0.0), (12, 12.0), ("12.5", 12.5), (None, 30.0), ("", 30.0), ("  ", 30.0)):
         _out, _logs = _cool_run(_raw)

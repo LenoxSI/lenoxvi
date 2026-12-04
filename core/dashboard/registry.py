@@ -272,7 +272,7 @@ def _drain_held(pc_id, label) -> None:
 
 
 def note_tts(room: str | None, provider: str, usable: bool) -> None:
-    """Tracked TTS services (bot.py TTSTracked) report pipecat's
+    """Tracked TTS services (tts_tracked.TTSTracked) report pipecat's
     usability verdict for THIS pipeline's room (silent-TTS
     incident): a websocket death marks a service permanently
     unusable — the node keeps hearing while replies silently vanish,

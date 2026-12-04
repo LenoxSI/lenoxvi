@@ -53,7 +53,7 @@ from pipecat.pipeline.service_switcher import (  # noqa: E402
 )
 
 
-class Mixin:  # stand-in for bot.TTSTracked (same attribute surface)
+class Mixin:  # stand-in for tts_tracked.TTSTracked (same attribute surface)
     _tts_provider = "x"
     _tts_room = None
 

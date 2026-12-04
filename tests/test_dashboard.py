@@ -3413,7 +3413,7 @@ def main():
     check("status exposes tts_provider",
           bool(s.get("tts_provider")), f"tts_provider={s.get('tts_provider')!r}")
 
-    # TTS health tap: tracked TTS services (bot.py TTSTracked)
+    # TTS health tap: tracked TTS services (tts_tracked.TTSTracked)
     # relay pipecat's set_usable() verdicts per room — status carries
     # them so a hears-but-can't-speak node is visible without journald.
     registry.note_tts("tts-suite-down", "elevenlabs", False)
@@ -5396,6 +5396,14 @@ def main():
           _dlg13 is not None and issubclass(_dlg13, _TTST13)
           and _dlg13._synthesize_text is _TTST13._synthesize_text,
           "TrackedElevenLabsDialogueTTSService must resolve _synthesize_text to TTSTracked's")
+    import re as _re13
+    import tts_tracked as _tt13
+    _tt13_names = ("TTSTracked", "TrackedElevenLabsTTSService", "TrackedElevenLabsDialogueTTSService",
+                   "TrackedDeepgramTTSService", "TrackedDeepgramFluxTTSService")
+    check("tts tracked: bot.py builds sessions with the classes from tts_tracked.py and defines no copy of its own",
+          all(getattr(_bot13, n) is getattr(_tt13, n) for n in _tt13_names)
+          and not _re13.search(r"^\s*class (TTSTracked|Tracked\w+)\b", (REPO_CORE.parent / "bot.py").read_text(), _re13.M),
+          str([n for n in _tt13_names if getattr(_bot13, n, None) is not getattr(_tt13, n)]))
 
     # Node-command error mapping: an in-flight duplicate is a 409 CONFLICT
     # (never a naked "Gateway Timeout" 504), and a bare transport timeout
@@ -5840,8 +5848,9 @@ def main():
     check("tts fallback bot.py: the standby is closed at session end AND on client disconnect",
           _main_src.count("close_fallback(") >= 2 and _main_src.count("if tts_standby is not None:") >= 3,
           f"close={_main_src.count('close_fallback(')} guards={_main_src.count('if tts_standby is not None:')}")
-    check("tts fallback bot.py: TTSTracked skips health notes while the standby speaks",
-          "_tts_note_suppressed" in _main_src)
+    _tracked_src = _astR.unparse(_astR.parse((REPO_CORE / "tts_tracked.py").read_text()))
+    check("tts fallback: TTSTracked (tts_tracked.py) skips health notes while the standby speaks",
+          "if getattr(self, '_tts_note_suppressed', False):\n            return" in _tracked_src)
     check("tts fallback bot.py: the Pipeline still takes `tts` (the switcher reassigns it)",
           "tts_primary = tts" in _main_src)
 
