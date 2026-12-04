@@ -9,6 +9,10 @@ The two version streams are independent.
 ## [Unreleased]
 
 ### Changed
+- Tests: the manual Sonos probe `tests/manual/sonos_output_test.py` is removed. It could not run: it started a clip
+  server the output no longer owns, spoke with no room mapping so nothing played, and wanted the clip port the
+  running bot holds. The dashboard's "Play test clip" button plays a tone on a real speaker from inside the
+  bot. (#83)
 - LocalAI: the `localai.speed` config key, its `LVI_LOCALAI_SPEED` fallback and the `speed` field of
   `PUT /api/dashboard/localai` are removed — no LocalAI backend takes a speed and the dashboard had no control for
   it. When LocalAI is the TTS provider and the embedded Kokoro voice takes over, it speaks at `tts.kokoro_speed`
